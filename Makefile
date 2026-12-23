@@ -124,7 +124,7 @@ CORE_SRCS := \
 
 .PHONY: all fw fw-sim update-prebuilt sim-phy-sie sim-soc sim-minimal test-all test-configs \
         synth-audit bitstream-console60k flash-console60k bitstream-nano20k flash-nano20k \
-        clean-fw clean
+        bitstream-primer20k flash-primer20k clean-fw clean
 
 all: fw
 
@@ -217,6 +217,25 @@ bitstream-console60k:
 
 flash-console60k: $(BUILD)/tang_console_60k.fs
 	openFPGALoader -b tangconsole $(BUILD)/tang_console_60k.fs
+
+# =========================================================================
+# Tang Primer 20K (GW2A-18C) via Gowin EDA (gw_sh)
+# =========================================================================
+PRIMER20K_SRCS := \
+	boards/tang-primer-20k/defines.v \
+	boards/tang-primer-20k/usb3317.v \
+	boards/tang-primer-20k/top.v
+
+$(BUILD)/tang_primer_20k.fs: $(BUILD)/fw.hex $(CORE_SRCS) $(PRIMER20K_SRCS) boards/tang-primer-20k/PRIMER20k.cst boards/tang-primer-20k/PRIMER20k.sdc boards/tang-primer-20k/build_gowin.tcl
+	QT_QPA_PLATFORM=offscreen $(GW_SH) boards/tang-primer-20k/build_gowin.tcl
+	cp -f impl/pnr/tang_primer_20k.fs $@
+
+bitstream-primer20k:
+	$(MAKE) fw OPT=bram BRAM_KB=8 CFG_MIDI=1 CFG_UART_DBG=1
+	$(MAKE) $(BUILD)/tang_primer_20k.fs
+
+flash-primer20k: $(BUILD)/tang_primer_20k.fs
+	openFPGALoader -b tangprimer20k $(BUILD)/tang_primer_20k.fs
 
 # =========================================================================
 # Tang Nano 20K (GW2AR-18C) via Open-Source Yosys + nextpnr-himbaechel + gowin_pack

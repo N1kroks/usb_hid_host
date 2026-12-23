@@ -194,8 +194,20 @@ module usb_sie_phy #(
     wire [6:0] gap_init = xfer_fs ? (~7'd10) : (~7'd80);
     wire [6:0] to_init  = xfer_fs ? (~7'd12) : (~7'd55);
 
-    wire [7:0] fixed_tx_byte = (byte_cnt[1:0] == 2'd1) ? 8'hA5 :
-                               (byte_cnt[1:0] == 2'd2) ? 8'h00 : 8'h10;
+    function [4:0] sof_crc5;
+        input [10:0] frame;
+        reg [4:0] crc;
+        integer i;
+        begin
+            crc = 5'h1F;
+            for (i = 0; i < 11; i = i + 1)
+                crc = (crc >> 1) ^ ((crc[0] ^ frame[i]) ? 5'h14 : 5'd0);
+            sof_crc5 = ~crc;
+        end
+    endfunction
+
+    wire [7:0] sof_byte = (crc_st == 2'd3) ? 8'hA5 :
+                          (crc_st == 2'd2) ? ms_cnt[7:0] : {sof_crc5(ms_cnt), ms_cnt[10:8]};
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -370,7 +382,10 @@ module usb_sie_phy #(
                             end else begin
                                 pre_active <= 1'b0;
                                 cur_fs     <= (phase == PH_SOF) ? ctrl_root_fs : xfer_fs;
-                                if (phase == PH_SOF || phase == PH_TOK) begin
+                                if (phase == PH_SOF) begin
+                                    got_pid <= 1'b0;
+                                    crc_st  <= 2'd3;
+                                end else if (phase == PH_TOK) begin
                                     got_pid  <= 1'b0;
                                     byte_cnt <= 7'd125;
                                     crc_st   <= 2'd0;
@@ -412,8 +427,12 @@ module usb_sie_phy #(
                                         sreg    <= pre_act ? 8'h3C : 8'hD2;
                                         bit_cnt <= 3'd0;
                                         got_pid <= 1'b0;
-                                    end else if (!(pre_act || phase == PH_ACK) && (byte_cnt != 7'd0)) begin
-                                        sreg     <= use_tx_dma ? dma_rdata : fixed_tx_byte;
+                                    end else if (phase == PH_SOF && crc_st != 2'd0) begin
+                                        sreg    <= sof_byte;
+                                        bit_cnt <= 3'd0;
+                                        crc_st  <= crc_st - 2'd1;
+                                    end else if (use_tx_dma && (byte_cnt != 7'd0)) begin
+                                        sreg     <= dma_rdata;
                                         bit_cnt  <= 3'd0;
                                         byte_cnt <= byte_cnt + 7'd1;
                                         if (!pre_act && phase == PH_DATA) begin
